@@ -1234,7 +1234,9 @@ impl eframe::App for App {
                 }
                 let ptype = self.proj.layers[idx].prim_type();
                 if ptype == 15 {
-                    ui.collapsing("Shape editor", |ui| {
+                    egui::CollapsingHeader::new("Shape editor")
+                        .id_salt("prim-shape-editor")
+                        .show(ui, |ui| {
                         if shape_ui(ui, self) {
                             self.touch();
                         }
@@ -1248,7 +1250,10 @@ impl eframe::App for App {
                     if defs.is_empty() {
                         continue;
                     }
-                    ui.collapsing(group, |ui| {
+                    egui::CollapsingHeader::new(group)
+                        .id_salt(("prim", group))
+                        .default_open(self.open_groups.contains(group))
+                        .show(ui, |ui| {
                         for d in defs {
                             let mut map = self.proj.layers[idx].prim.clone();
                             let proj_clone = self.proj.clone();
@@ -1279,6 +1284,7 @@ impl eframe::App for App {
                         _ => &[],
                     };
                     egui::CollapsingHeader::new(*group)
+                        .id_salt(("eff", *group))
                         .default_open(self.open_groups.contains(*group))
                         .show(ui, |ui| {
                             if subs.is_empty() {
@@ -1286,6 +1292,7 @@ impl eframe::App for App {
                             } else {
                                 for sub in subs {
                                     egui::CollapsingHeader::new(*sub)
+                                        .id_salt(("effsub", *group, *sub))
                                         .default_open(true)
                                         .show(ui, |ui| {
                                             let mut sdefs: Vec<&ParamDef> = defs
