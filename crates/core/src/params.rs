@@ -175,33 +175,33 @@ pub const EFF_DEFS: &[ParamDef] = &[
     v("Hue2", "Hue to", 0.0, -180.0, 180.0, "Color", ALL),
     a("HueAnim", "Hue anim", "Color"),
     // Mask 1
-    c("UseMask", "Enable", 0, "Mask 1", ALL),
-    s("MaskType", "Type", 0, "Mask 1", ALL, &["Radial", "Circle", "Horizontal", "Vertical"]),
-    v("MaskGradation", "Gradation", 0.0, 0.0, 100.0, "Mask 1", ALL),
-    s("MaskGradDir", "GradDir", 0, "Mask 1", ALL, &["OneWay", "Both"]),
-    v("MaskStart1", "Start from", -140.0, -360.0, 360.0, "Mask 1", ALL),
-    v("MaskStart2", "Start to", -140.0, -360.0, 360.0, "Mask 1", ALL),
-    a("Mask1StartAnim", "Start anim", "Mask 1"),
-    v("MaskStop1", "Stop from", 140.0, -360.0, 360.0, "Mask 1", ALL),
-    v("MaskStop2", "Stop to", 140.0, -360.0, 360.0, "Mask 1", ALL),
-    a("Mask1StopAnim", "Stop anim", "Mask 1"),
+    c("UseMask", "Enable", 0, "Mask", ALL),
+    s("MaskType", "Type", 0, "Mask", ALL, &["Radial", "Circle", "Horizontal", "Vertical"]),
+    v("MaskGradation", "Gradation", 0.0, 0.0, 100.0, "Mask", ALL),
+    s("MaskGradDir", "GradDir", 0, "Mask", ALL, &["OneWay", "Both"]),
+    v("MaskStart1", "Start from", -140.0, -360.0, 360.0, "Mask", ALL),
+    v("MaskStart2", "Start to", -140.0, -360.0, 360.0, "Mask", ALL),
+    a("Mask1StartAnim", "Start anim", "Mask"),
+    v("MaskStop1", "Stop from", 140.0, -360.0, 360.0, "Mask", ALL),
+    v("MaskStop2", "Stop to", 140.0, -360.0, 360.0, "Mask", ALL),
+    a("Mask1StopAnim", "Stop anim", "Mask"),
     // Mask 2
-    c("UseMask2", "Enable", 0, "Mask 2", ALL),
-    s("Mask2Operation", "Operation", 0, "Mask 2", ALL, &["AND", "OR"]),
-    s("Mask2Type", "Type", 0, "Mask 2", ALL, &["Radial", "Circle", "Horizontal", "Vertical"]),
-    v("Mask2Gradation", "Gradation", 0.0, 0.0, 100.0, "Mask 2", ALL),
-    s("Mask2GradDir", "GradDir", 0, "Mask 2", ALL, &["OneWay", "Both"]),
-    v("Mask2Start1", "Start from", -140.0, -360.0, 360.0, "Mask 2", ALL),
-    v("Mask2Start2", "Start to", -140.0, -360.0, 360.0, "Mask 2", ALL),
-    a("Mask2StartAnim", "Start anim", "Mask 2"),
-    v("Mask2Stop1", "Stop from", 140.0, -360.0, 360.0, "Mask 2", ALL),
-    v("Mask2Stop2", "Stop to", 140.0, -360.0, 360.0, "Mask 2", ALL),
-    a("Mask2StopAnim", "Stop anim", "Mask 2"),
+    c("UseMask2", "Enable", 0, "Mask", ALL),
+    s("Mask2Operation", "Operation", 0, "Mask", ALL, &["AND", "OR"]),
+    s("Mask2Type", "Type", 0, "Mask", ALL, &["Radial", "Circle", "Horizontal", "Vertical"]),
+    v("Mask2Gradation", "Gradation", 0.0, 0.0, 100.0, "Mask", ALL),
+    s("Mask2GradDir", "GradDir", 0, "Mask", ALL, &["OneWay", "Both"]),
+    v("Mask2Start1", "Start from", -140.0, -360.0, 360.0, "Mask", ALL),
+    v("Mask2Start2", "Start to", -140.0, -360.0, 360.0, "Mask", ALL),
+    a("Mask2StartAnim", "Start anim", "Mask"),
+    v("Mask2Stop1", "Stop from", 140.0, -360.0, 360.0, "Mask", ALL),
+    v("Mask2Stop2", "Stop to", 140.0, -360.0, 360.0, "Mask", ALL),
+    a("Mask2StopAnim", "Stop anim", "Mask"),
     // Frame mask
-    s("UseFMask", "Enable", 0, "Frame Mask", ALL, &["Off", "Range", "Maskbits"]),
-    v("FMaskStart", "Start", 0.0, 0.0, 100.0, "Frame Mask", ALL),
-    v("FMaskStop", "Stop", 100.0, 0.0, 100.0, "Frame Mask", ALL),
-    ParamDef { key: "FMaskBits", label: "Bits", kind: Kind::Text, def: ParamValue::S(String::new()), min: 0.0, max: 0.0, group: "Frame Mask", types: ALL, opts: &[] },
+    s("UseFMask", "Enable", 0, "Mask", ALL, &["Off", "Range", "Maskbits"]),
+    v("FMaskStart", "Start", 0.0, 0.0, 100.0, "Mask", ALL),
+    v("FMaskStop", "Stop", 100.0, 0.0, 100.0, "Mask", ALL),
+    ParamDef { key: "FMaskBits", label: "Bits", kind: Kind::Text, def: ParamValue::S(String::new()), min: 0.0, max: 0.0, group: "Mask", types: ALL, opts: &[] },
     // Lighting
     v("LightDir", "LightDir from", -45.0, -180.0, 180.0, "Lighting", ALL),
     v("LightDir2", "LightDir to", -45.0, -180.0, 180.0, "Lighting", ALL),
@@ -284,9 +284,31 @@ pub const EFF_ANIM_TABLE: &[(&str, &str, &str, &str, &str)] = &[
 ];
 
 pub const EFF_GROUPS: &[&str] = &[
-    "General", "Transform", "Color", "Mask 1", "Mask 2", "Frame Mask", "Lighting",
+    "General", "Transform", "Color", "Mask", "Lighting",
     "Drop Shadow", "Inner Shadow", "Highlight",
 ];
+
+/// Sub-sections inside a group, mirroring the original EffPanel layout.
+pub fn eff_sub(group: &str, key: &str) -> Option<&'static str> {
+    match group {
+        "Transform" => Some(match key {
+            "ZoomXYSepa" | "Zoom1" | "Zoom2" | "ZoomXAnim" | "ZoomY1" | "ZoomY2" | "ZoomYAnim" => "Zoom",
+            "LayerOffsetX1" | "LayerOffsetX2" | "OffXAnim" | "LayerOffsetY1" | "LayerOffsetY2"
+            | "OffYAnim" => "Offset",
+            _ => "RotateAt",
+        }),
+        "Mask" => Some(
+            if key == "UseMask2" || key.starts_with("Mask2") {
+                "Mask 2"
+            } else if key == "UseFMask" || key.starts_with("FMask") {
+                "Frame"
+            } else {
+                "Mask 1"
+            },
+        ),
+        _ => None,
+    }
+}
 
 fn registry() -> &'static HashMap<&'static str, &'static ParamDef> {
     static REG: OnceLock<HashMap<&'static str, &'static ParamDef>> = OnceLock::new();

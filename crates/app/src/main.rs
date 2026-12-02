@@ -171,6 +171,11 @@ impl App {
         if std::env::args().any(|a| a == "--test") {
             app.test_icon = true;
         }
+        if let Some(i) = std::env::args().position(|a| a == "--layer") {
+            if let Some(n) = std::env::args().nth(i + 1).and_then(|s| s.parse::<usize>().ok()) {
+                app.cur_layer = n.min(app.proj.layers.len().saturating_sub(1));
+            }
+        }
         let _ = cc;
         app
     }
@@ -353,6 +358,33 @@ impl App {
     fn texture(ctx: &egui::Context, name: &str, bmp: &Bitmap) -> egui::TextureHandle {
         let img = egui::ColorImage::from_rgba_unmultiplied([bmp.w, bmp.h], &bmp.to_rgba8());
         ctx.load_texture(name, img, egui::TextureOptions::NEAREST)
+    }
+}
+
+/// Render a list of effect defs (triplets as single rows, others normally).
+fn render_eff_defs(
+    ui: &mut egui::Ui,
+    app: &mut App,
+    idx: usize,
+    defs: &[&ParamDef],
+    trips: &[(&str, &str, &str)],
+    consumed: &std::collections::HashSet<&str>,
+    changed: &mut bool,
+) {
+    for d in defs {
+        let mut map = app.proj.layers[idx].eff.clone();
+        let proj_clone = app.proj.clone();
+        let hit = if let Some((a, f, t)) = trips.iter().find(|(_, f, _)| *f == d.key) {
+            anim_row_ui(ui, &mut map, f, t, a, &mut app.undo, &proj_clone)
+        } else if consumed.contains(d.key) {
+            continue;
+        } else {
+            param_ui(ui, &mut map, d, &mut app.undo, &proj_clone)
+        };
+        if hit {
+            *changed = true;
+        }
+        app.proj.layers[idx].eff = map;
     }
 }
 
@@ -1241,25 +1273,61 @@ impl eframe::App for App {
                         .collect();
                     let consumed: std::collections::HashSet<&str> =
                         trips.iter().flat_map(|(a, f, t)| [*a, *f, *t]).collect();
+                    let subs: &[&str] = match *group {
+                        "Transform" => &["Zoom", "Offset", "RotateAt"],
+                        "Mask" => &["Mask 1", "Mask 2", "Frame"],
+                        _ => &[],
+                    };
                     egui::CollapsingHeader::new(*group)
                         .default_open(self.open_groups.contains(*group))
                         .show(ui, |ui| {
-                        for d in defs {
-                            let mut map = self.proj.layers[idx].eff.clone();
-                            let proj_clone = self.proj.clone();
-                            let hit = if let Some((a, f, t)) = trips.iter().find(|(_, f, _)| *f == d.key) {
-                                anim_row_ui(ui, &mut map, f, t, a, &mut self.undo, &proj_clone)
-                            } else if consumed.contains(d.key) {
-                                continue;
+                            if subs.is_empty() {
+                                render_eff_defs(ui, self, idx, &defs, &trips, &consumed, &mut changed);
                             } else {
-                                param_ui(ui, &mut map, d, &mut self.undo, &proj_clone)
-                            };
-                            if hit {
-                                changed = true;
+                                for sub in subs {
+                                    egui::CollapsingHeader::new(*sub)
+                                        .default_open(true)
+                                        .show(ui, |ui| {
+                                            let mut sdefs: Vec<&ParamDef> = defs
+                                                .iter()
+                                                .copied()
+                                                .filter(|d| {
+                                                    knobman_core::params::eff_sub(group, d.key) == Some(sub)
+                                                })
+                                                .collect();
+                                            // enable-gated visibility, like the original EffPanel
+                                            let ena = match *sub {
+                                                "Mask 1" => Some("UseMask"),
+                                                "Mask 2" => Some("UseMask2"),
+                                                "Frame" => Some("UseFMask"),
+                                                _ => None,
+                                            };
+                                            if let Some(ena) = ena {
+                                                if let Some(pos) = sdefs.iter().position(|d| d.key == ena) {
+                                                    let d = sdefs.remove(pos);
+                                                    render_eff_defs(ui, self, idx, &[d], &trips, &consumed, &mut changed);
+                                                }
+                                                let v = self.proj.layers[idx].eff.i(ena);
+                                                if *sub == "Frame" {
+                                                    if v == 0 {
+                                                        return;
+                                                    }
+                                                    sdefs.retain(|d| {
+                                                        if v == 1 {
+                                                            d.key != "FMaskBits"
+                                                        } else {
+                                                            d.key == "FMaskBits"
+                                                        }
+                                                    });
+                                                } else if v == 0 {
+                                                    return;
+                                                }
+                                            }
+                                            render_eff_defs(ui, self, idx, &sdefs, &trips, &consumed, &mut changed);
+                                        });
+                                }
                             }
-                            self.proj.layers[idx].eff = map;
-                        }
-                    });
+                        });
                 }
                 if changed {
                     self.touch();
