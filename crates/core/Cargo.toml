@@ -1,0 +1,15 @@
+[package]
+name = "knobman-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rayon.workspace = true
+png.workspace = true
+image.workspace = true
+tiny-skia.workspace = true
+gif.workspace = true
+color_quant.workspace = true
+fontdue.workspace = true
+fontdb.workspace = true

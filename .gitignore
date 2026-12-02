@@ -1,0 +1,12 @@
+# Rust build artifacts
+/target
+
+# External reference clone (MIT, github.com/g200kg/KnobMan).
+# Re-fetch with:
+#   git clone --depth 1 https://github.com/g200kg/KnobMan.git reference-java
+/reference-java
+
+# editor / OS noise
+*.swp
+.DS_Store
+Thumbs.db

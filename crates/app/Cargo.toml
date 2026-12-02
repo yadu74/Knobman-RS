@@ -1,0 +1,15 @@
+[package]
+name = "knobman-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "knobman-gui"
+path = "src/main.rs"
+
+[dependencies]
+knobman-core.workspace = true
+eframe.workspace = true
+egui.workspace = true
+rfd.workspace = true
