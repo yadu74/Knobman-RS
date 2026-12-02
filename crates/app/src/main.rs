@@ -2,7 +2,7 @@
 //! Preview rendering runs on a background thread pool; the UI never blocks.
 
 use eframe::egui;
-use knobman_core::params::{Kind, ParamDef, EFF_DEFS, EFF_GROUPS, PRIM_DEFS, PRIM_TYPES};
+use knobman_core::params::{Kind, ParamDef, EFF_ANIM_TABLE, EFF_DEFS, EFF_GROUPS, PRIM_DEFS, PRIM_TYPES};
 use knobman_core::{profile, render, Bitmap, Col, Project};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -107,6 +107,7 @@ struct App {
     thumbs_gen: u64,
     magnifier: bool,
     test_icon: bool,
+    open_groups: std::collections::HashSet<String>,
 }
 
 impl App {
@@ -155,6 +156,11 @@ impl App {
             thumbs_gen: u64::MAX,
             magnifier: false,
             test_icon: false,
+            open_groups: std::env::args()
+                .skip_while(|a| a != "--open")
+                .skip(1)
+                .take_while(|a| !a.starts_with("--"))
+                .collect(),
         };
         // open file given on command line
         if let Some(path) = std::env::args().nth(1) {
@@ -348,6 +354,76 @@ impl App {
         let img = egui::ColorImage::from_rgba_unmultiplied([bmp.w, bmp.h], &bmp.to_rgba8());
         ctx.load_texture(name, img, egui::TextureOptions::NEAREST)
     }
+}
+
+/// One-line animated parameter row: [from] [curve] [to], "to" disabled when off.
+/// Mirrors the original JKnobMan EffPanel layout.
+fn anim_row_ui(
+    ui: &mut egui::Ui,
+    map: &mut knobman_core::params::ParamMap,
+    from_key: &str,
+    to_key: &str,
+    anim_key: &str,
+    undo: &mut Vec<Project>,
+    proj: &Project,
+) -> bool {
+    let Some(fd) = knobman_core::params::def(from_key) else { return false };
+    let Some(td) = knobman_core::params::def(to_key) else { return false };
+    let Some(ad) = knobman_core::params::def(anim_key) else { return false };
+    let label = fd.label.trim_end_matches(" from");
+    let mut from = map.f(from_key);
+    let mut to = map.f(to_key);
+    let mut anim = map.i(anim_key);
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.add_sized([72.0, 18.0], egui::Label::new(label).truncate());
+        let r = ui.add_sized(
+            [58.0, 18.0],
+            egui::DragValue::new(&mut from).range(fd.min..=fd.max).speed(0.5).max_decimals(2),
+        );
+        if r.drag_started() || r.clicked() {
+            undo.push(proj.clone());
+        }
+        if r.changed() {
+            map.set_f(from_key, from);
+            changed = true;
+        }
+        let short = match anim {
+            0 => "off".to_string(),
+            1 => "lin".to_string(),
+            n => format!("C{}", n - 1),
+        };
+        let old = anim;
+        egui::ComboBox::from_id_salt(anim_key)
+            .selected_text(short)
+            .width(44.0)
+            .show_ui(ui, |ui| {
+                for (i, o) in ad.opts.iter().enumerate() {
+                    ui.selectable_value(&mut anim, i as i32, *o);
+                }
+            });
+        if anim != old {
+            undo.push(proj.clone());
+            map.set_i(anim_key, anim);
+            changed = true;
+        }
+        let r = ui
+            .add_enabled_ui(anim != 0, |ui| {
+                ui.add_sized(
+                    [58.0, 18.0],
+                    egui::DragValue::new(&mut to).range(td.min..=td.max).speed(0.5).max_decimals(2),
+                )
+            })
+            .inner;
+        if r.drag_started() || r.clicked() {
+            undo.push(proj.clone());
+        }
+        if r.changed() {
+            map.set_f(to_key, to);
+            changed = true;
+        }
+    });
+    changed
 }
 
 /// Bezier shape editor: drag points/handles, double-click add, right-click remove.
@@ -1155,11 +1231,30 @@ impl eframe::App for App {
                 ui.heading(self.lang.tr("effects", "Effects"));
                 for group in EFF_GROUPS {
                     let defs: Vec<&ParamDef> = EFF_DEFS.iter().filter(|d| d.group == *group).collect();
-                    ui.collapsing(*group, |ui| {
+                    // animated from/to/curve triplets rendered as single rows
+                    let trips: Vec<(&str, &str, &str)> = EFF_ANIM_TABLE
+                        .iter()
+                        .filter(|(_, f, _, _, _)| {
+                            knobman_core::params::def(f).map(|d| d.group == *group).unwrap_or(false)
+                        })
+                        .map(|(a, f, t, _, _)| (*a, *f, *t))
+                        .collect();
+                    let consumed: std::collections::HashSet<&str> =
+                        trips.iter().flat_map(|(a, f, t)| [*a, *f, *t]).collect();
+                    egui::CollapsingHeader::new(*group)
+                        .default_open(self.open_groups.contains(*group))
+                        .show(ui, |ui| {
                         for d in defs {
                             let mut map = self.proj.layers[idx].eff.clone();
                             let proj_clone = self.proj.clone();
-                            if param_ui(ui, &mut map, d, &mut self.undo, &proj_clone) {
+                            let hit = if let Some((a, f, t)) = trips.iter().find(|(_, f, _)| *f == d.key) {
+                                anim_row_ui(ui, &mut map, f, t, a, &mut self.undo, &proj_clone)
+                            } else if consumed.contains(d.key) {
+                                continue;
+                            } else {
+                                param_ui(ui, &mut map, d, &mut self.undo, &proj_clone)
+                            };
+                            if hit {
                                 changed = true;
                             }
                             self.proj.layers[idx].eff = map;
