@@ -110,6 +110,9 @@ struct App {
     open_groups: std::collections::HashSet<String>,
     layer_list_h: f32,
     frame_count: u32,
+    renaming: Option<usize>,
+    rename_buf: String,
+    rename_focus: bool,
 }
 
 impl App {
@@ -168,6 +171,9 @@ impl App {
                 .collect(),
             layer_list_h: 170.0,
             frame_count: 0,
+            renaming: None,
+            rename_buf: String::new(),
+            rename_focus: false,
         };
         // open file given on command line
         if let Some(path) = std::env::args().nth(1) {
@@ -952,6 +958,11 @@ impl eframe::App for App {
                     self.touch();
                 }
                 "export" => self.export("png"),
+                "renamelayer" => {
+                    self.renaming = Some(self.cur_layer);
+                    self.rename_buf = self.proj.layers[self.cur_layer].name.clone();
+                    self.rename_focus = true;
+                }
                 _ => {}
             }
         }
@@ -1065,7 +1076,7 @@ impl eframe::App for App {
         });
 
         // left: prefs + layers
-        egui::SidePanel::left("left").resizable(true).default_width(230.0).show(ctx, |ui| {
+        egui::SidePanel::left("left").resizable(true).default_width(280.0).show(ctx, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("leftpanel")
                 .auto_shrink([false, true])
@@ -1149,8 +1160,34 @@ impl eframe::App for App {
                             self.proj.layers[i].solo = solo;
                             self.touch();
                         }
-                        if ui.selectable_label(sel == i, name).clicked() {
-                            sel = i;
+                        if self.renaming == Some(i) {
+                            let id = egui::Id::new(("layerrename", i));
+                            let r = ui.add(
+                                egui::TextEdit::singleline(&mut self.rename_buf)
+                                    .id(id)
+                                    .desired_width(ui.available_width()),
+                            );
+                            if self.rename_focus {
+                                r.request_focus();
+                                self.rename_focus = false;
+                            }
+                            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                                self.renaming = None;
+                            } else if r.lost_focus() {
+                                self.push_undo();
+                                self.proj.layers[i].name = self.rename_buf.trim().to_string();
+                                self.renaming = None;
+                            }
+                        } else {
+                            let r = ui.add(egui::SelectableLabel::new(sel == i, name));
+                            if r.clicked() {
+                                sel = i;
+                            }
+                            if r.double_clicked() {
+                                self.renaming = Some(i);
+                                self.rename_buf = self.proj.layers[i].name.clone();
+                                self.rename_focus = true;
+                            }
                         }
                     });
                         }
@@ -1182,6 +1219,11 @@ impl eframe::App for App {
                     }
                     if ui.button("↓").clicked() {
                         op = Some("down");
+                    }
+                    if ui.button("✎").on_hover_text("Rename layer (F2 or double-click name)").clicked() {
+                        self.renaming = Some(self.cur_layer);
+                        self.rename_buf = self.proj.layers[self.cur_layer].name.clone();
+                        self.rename_focus = true;
                     }
                 });
                 if let Some(op) = op {
