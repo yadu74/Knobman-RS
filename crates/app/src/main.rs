@@ -1188,6 +1188,41 @@ impl eframe::App for App {
                     self.touch();
                 }
                 ui.separator();
+                egui::CollapsingHeader::new(self.lang.tr("layerpreview", "Layer preview"))
+                    .id_salt("layerpreview")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        if let Some((ta, tb)) = self.thumbs.get(self.cur_layer) {
+                            let w = ((ui.available_width() - 10.0) * 0.5).max(48.0);
+                            let cx = self.proj.layers[self.cur_layer].eff.f("RotCenterX1");
+                            let cy = self.proj.layers[self.cur_layer].eff.f("RotCenterY1");
+                            ui.horizontal_top(|ui| {
+                                for (t, label) in [(ta, "start"), (tb, "end")] {
+                                    ui.vertical(|ui| {
+                                        let ts = t.size_vec2();
+                                        let h = w * ts.y / ts.x.max(1.0);
+                                        let r = ui.add(
+                                            egui::Image::new(t)
+                                                .fit_to_exact_size(egui::vec2(w, h))
+                                                .sense(egui::Sense::hover()),
+                                        );
+                                        if cx != 0.0 || cy != 0.0 {
+                                            let p = r.rect.min
+                                                + egui::vec2(
+                                                    r.rect.width() * (0.5 + cx as f32 / 100.0),
+                                                    r.rect.height() * (0.5 - cy as f32 / 100.0),
+                                                );
+                                            let stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(255, 80, 80));
+                                            ui.painter().line(vec![p + egui::vec2(-5.0, 0.0), p + egui::vec2(5.0, 0.0)], stroke);
+                                            ui.painter().line(vec![p + egui::vec2(0.0, -5.0), p + egui::vec2(0.0, 5.0)], stroke);
+                                        }
+                                        ui.label(label);
+                                    });
+                                }
+                            });
+                        }
+                    });
+                ui.separator();
                 ui.heading("Animation curves");
                 if curve_ui(ui, self) {
                     self.touch();
