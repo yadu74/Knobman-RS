@@ -108,11 +108,16 @@ struct App {
     magnifier: bool,
     test_icon: bool,
     open_groups: std::collections::HashSet<String>,
+    layer_list_h: f32,
+    frame_count: u32,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_cjk(&cc.egui_ctx);
+        cc.egui_ctx.style_mut(|s| {
+            s.spacing.scroll.floating = false;
+        });
         let (tx, rx) = spawn_worker();
         let cfg = config::load_config();
         let lang = Lang::load(&cfg.lang);
@@ -161,6 +166,8 @@ impl App {
                 .skip(1)
                 .take_while(|a| !a.starts_with("--"))
                 .collect(),
+            layer_list_h: 170.0,
+            frame_count: 0,
         };
         // open file given on command line
         if let Some(path) = std::env::args().nth(1) {
@@ -852,6 +859,7 @@ fn param_ui(ui: &mut egui::Ui, map: &mut knobman_core::params::ParamMap, d: &Par
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.frame_count += 1;
         self.poll_render(ctx);
         if self.dirty {
             self.request_render();
@@ -860,12 +868,16 @@ impl eframe::App for App {
             // keep polling until the in-flight render lands
             ctx.request_repaint_after(Duration::from_millis(8));
         }
+        if self.shot.is_some() && !self.shot_pending {
+            // keep frames ticking so fade-in animations settle before capture
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
         if self.frame != self.last_frame {
             self.last_frame = self.frame;
             self.frame_tex = None;
         }
         // screenshot self-test: capture once the first strip is displayed
-        if self.shot.is_some() && self.strip.is_some() && !self.shot_pending {
+        if self.shot.is_some() && self.strip.is_some() && !self.shot_pending && self.frame_count > 20 {
             self.shot_pending = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
         }
@@ -1054,7 +1066,10 @@ impl eframe::App for App {
 
         // left: prefs + layers
         egui::SidePanel::left("left").resizable(true).default_width(230.0).show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("leftpanel")
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
                 ui.heading("Output");
                 let p = &mut self.proj.prefs;
                 let mut changed = false;
@@ -1101,7 +1116,13 @@ impl eframe::App for App {
                 let n = self.proj.layers.len();
                 let mut op: Option<&str> = None;
                 let mut sel = self.cur_layer;
-                for i in 0..n {
+                egui::ScrollArea::vertical()
+                    .id_salt("layerlist")
+                    .max_height(self.layer_list_h)
+                    .auto_shrink([false, true])
+                    .scroll_bar_visibility(egui::containers::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .show(ui, |ui| {
+                        for i in 0..n {
                     let (vis0, solo0, name) = {
                         let ly = &self.proj.layers[i];
                         let name = if ly.name.is_empty() {
@@ -1132,6 +1153,18 @@ impl eframe::App for App {
                             sel = i;
                         }
                     });
+                        }
+                    });
+                // drag grip to resize the layer list height
+                let (grip, gr) =
+                    ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.0), egui::Sense::drag());
+                ui.painter().line(
+                    vec![grip.left_center(), grip.right_center()],
+                    egui::Stroke::new(1.0, egui::Color32::from_gray(70)),
+                );
+                let gr = gr.on_hover_cursor(egui::CursorIcon::ResizeVertical);
+                if gr.dragged() {
+                    self.layer_list_h = (self.layer_list_h + gr.drag_delta().y).clamp(60.0, 800.0);
                 }
                 self.cur_layer = sel.min(n.saturating_sub(1));
                 ui.horizontal(|ui| {
