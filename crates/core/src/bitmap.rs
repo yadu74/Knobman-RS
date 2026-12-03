@@ -128,8 +128,10 @@ impl Bitmap {
         }
     }
 
-    /// Box-average downscale, matching Java getScaledInstance(SCALE_AREA_AVERAGING)
-    /// on non-premultiplied ARGB (raw channel averages).
+    /// Box-average downscale / replication upscale, matching Java
+    /// getScaledInstance(SCALE_AREA_AVERAGING) on non-premultiplied ARGB.
+    /// When a destination pixel maps to an empty source range (upscaling),
+    /// the single source pixel is replicated instead of averaging nothing.
     pub fn decimate_to(
         &self,
         dest: &mut Bitmap,
@@ -142,18 +144,20 @@ impl Bitmap {
         sw: usize,
         sh: usize,
     ) {
-        if dw == 0 || dh == 0 {
+        if dw == 0 || dh == 0 || sw == 0 || sh == 0 {
             return;
         }
         let mut lssy = sy;
         for y in 0..dh {
             let ssy = sy + sh * (y + 1) / dh;
+            let (ry0, ry1) = if ssy > lssy { (lssy, ssy) } else { (lssy, lssy + 1) };
             let mut lssx = sx;
             for x in 0..dw {
                 let ssx = sx + sw * (x + 1) / dw;
+                let (rx0, rx1) = if ssx > lssx { (lssx, ssx) } else { (lssx, lssx + 1) };
                 let (mut aa, mut rr, mut gg, mut bb, mut n) = (0u64, 0u64, 0u64, 0u64, 0u64);
-                for yy in lssy..ssy {
-                    for xx in lssx..ssx {
+                for yy in ry0..ry1.min(self.h) {
+                    for xx in rx0..rx1.min(self.w) {
                         let c = self.get_pix(xx, yy);
                         aa += ((c >> 24) & 0xFF) as u64;
                         rr += ((c >> 16) & 0xFF) as u64;
@@ -199,12 +203,14 @@ impl Bitmap {
         let mut lssy = sy;
         for y in 0..dh {
             let ssy = sy + sh * (y + 1) / dh;
+            let (ry0, ry1) = if ssy > lssy { (lssy, ssy) } else { (lssy, lssy + 1) };
             let mut lssx = sx;
             for x in 0..dw {
                 let ssx = sx + sw * (x + 1) / dw;
+                let (rx0, rx1) = if ssx > lssx { (lssx, ssx) } else { (lssx, lssx + 1) };
                 let (mut aa, mut rr, mut gg, mut bb, mut n) = (0u64, 0u64, 0u64, 0u64, 0u64);
-                for yy in lssy..ssy {
-                    for xx in lssx..ssx {
+                for yy in ry0..ry1.min(self.h) {
+                    for xx in rx0..rx1.min(self.w) {
                         let c = self.get_pix(xx, yy);
                         let a = ((c >> 24) & 0xFF) as u64;
                         aa += a;

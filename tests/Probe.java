@@ -204,6 +204,22 @@ public class Probe {
                 Object tex = ctor("Tex", new Class[]{c("Bitmap"), String.class}, tbmp, rs(ppr, "PrimTextureFile", ""));
                 set(prim, "tex", tex);
             }
+            // shared image: earlier layer with same PrimFile (Control.LoadLayer)
+            String curFile = rs(ppr, "PrimFile", "");
+            if (!curFile.isEmpty()) {
+                for (int ii = 0; ii < li; ii++) {
+                    c("ProfileReader").getMethod("SetSection", String.class).invoke(ppr, "Layer" + (ii + 1));
+                    String f2 = rs(ppr, "PrimFile", "");
+                    if (f2.equals(curFile)) {
+                        byte[] im2 = (byte[]) c("ProfileReader").getMethod("ExtractFile", String.class).invoke(ppr, "ImgBmp");
+                        if (im2.length > 0) {
+                            set(prim, "bmpImage", ctor("Bitmap", new Class[]{byte[].class}, im2));
+                            break;
+                        }
+                    }
+                }
+                c("ProfileReader").getMethod("SetSection", String.class).invoke(ppr, "Layer" + (li + 1));
+            }
             byte[] im = (byte[]) c("ProfileReader").getMethod("ExtractFile", String.class).invoke(ppr, "ImgBmp");
             if (im.length > 0) {
                 set(prim, "bmpImage", ctor("Bitmap", new Class[]{byte[].class}, im));
