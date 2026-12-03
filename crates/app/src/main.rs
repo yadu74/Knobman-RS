@@ -20,6 +20,8 @@ struct RenderReq {
 struct RenderRes {
     gen: u64,
     strip: Arc<Bitmap>,
+    /// oversampled strip before decimation, for the "oversampled" view mode
+    raw: Arc<Bitmap>,
     millis: f64,
     previews: Vec<(Arc<Bitmap>, Arc<Bitmap>)>,
 }
@@ -37,10 +39,11 @@ fn spawn_worker() -> (Sender<RenderReq>, Receiver<RenderRes>) {
             let w = req.proj.prefs.width();
             let h = req.proj.prefs.height();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let strip = render::render_strip(&req.proj, req.frames, w, h, req.proj.prefs.alignhorz != 0);
-                render::decimate_strip(&strip, req.proj.prefs.oversampling)
+                let raw = render::render_strip(&req.proj, req.frames, w, h, req.proj.prefs.alignhorz != 0);
+                let strip = render::decimate_strip(&raw, req.proj.prefs.oversampling);
+                (raw, strip)
             }));
-            let strip = match result {
+            let (raw, strip) = match result {
                 Ok(s) => s,
                 Err(e) => {
                     eprintln!("render worker panic: {e:?}");
@@ -62,6 +65,7 @@ fn spawn_worker() -> (Sender<RenderReq>, Receiver<RenderRes>) {
             let _ = tx_res.send(RenderRes {
                 gen: req.gen,
                 strip: Arc::new(strip),
+                raw: Arc::new(raw),
                 millis: t0.elapsed().as_secs_f64() * 1000.0,
                 previews,
             });
@@ -91,6 +95,8 @@ struct App {
     status: String,
     render_ms: f64,
     show_strip: bool,
+    os_view: bool,
+    raw_strip: Option<Arc<Bitmap>>,
     shot: Option<String>,
     shot_pending: bool,
     last_frame: i32,
@@ -148,6 +154,8 @@ impl App {
             status: "New project".into(),
             render_ms: 0.0,
             show_strip,
+            os_view: false,
+            raw_strip: None,
             shot: std::env::args().position(|a| a == "--shot").and_then(|i| std::env::args().nth(i + 1)),
             shot_pending: false,
             last_frame: 0,
@@ -183,6 +191,9 @@ impl App {
         }
         if std::env::args().any(|a| a == "--test") {
             app.test_icon = true;
+        }
+        if std::env::args().any(|a| a == "--osview") {
+            app.os_view = true;
         }
         if let Some(i) = std::env::args().position(|a| a == "--layer") {
             if let Some(n) = std::env::args().nth(i + 1).and_then(|s| s.parse::<usize>().ok()) {
@@ -329,6 +340,7 @@ impl App {
                     self.pending_gen = None;
                 }
                 self.strip = Some(res.strip);
+                self.raw_strip = Some(res.raw);
                 self.previews = res.previews;
                 self.thumbs = self
                     .previews
@@ -350,8 +362,18 @@ impl App {
         }
     }
 
+    /// Strip shown in the center panel: oversampled raw render in os_view
+    /// mode, decimated target-size strip otherwise.
+    fn disp_strip(&self) -> Option<&Arc<Bitmap>> {
+        if self.os_view {
+            self.raw_strip.as_ref()
+        } else {
+            self.strip.as_ref()
+        }
+    }
+
     fn frame_bitmap(&self) -> Option<Bitmap> {
-        let strip = self.strip.as_ref()?;
+        let strip = self.disp_strip()?;
         let n = self.proj.prefs.preview_frames.max(1) as usize;
         let horz = self.proj.prefs.alignhorz != 0;
         let fw = if horz { strip.w / n } else { strip.w };
@@ -1114,6 +1136,14 @@ impl eframe::App for App {
                 });
                 ui.separator();
                 ui.checkbox(&mut self.test_icon, "test");
+                if ui
+                    .checkbox(&mut self.os_view, "oversampled")
+                    .on_hover_text("Preview the oversampled render before downscaling to target size")
+                    .changed()
+                {
+                    self.frame_tex = None;
+                    self.strip_tex = None;
+                }
                 ui.checkbox(&mut self.magnifier, "magnifier");
                 ui.separator();
                 ui.label(format!("render: {:.1} ms", self.render_ms));
@@ -1597,7 +1627,7 @@ impl eframe::App for App {
                 }
                 if self.show_strip {
                     ui.separator();
-                    if let Some(strip) = self.strip.clone() {
+                    if let Some(strip) = self.disp_strip().cloned() {
                         if self.strip_tex.is_none() {
                             self.strip_tex = Some(Self::texture(ctx, "strip", &strip));
                         }
