@@ -1555,7 +1555,6 @@ impl eframe::App for App {
                 }
             });
             ui.separator();
-            let avail = ui.available_size();
             egui::ScrollArea::both().show(ui, |ui| {
                 if let Some(fb) = self.frame_bitmap() {
                     if self.frame_tex.is_none() {
@@ -1632,8 +1631,8 @@ impl eframe::App for App {
                             self.strip_tex = Some(Self::texture(ctx, "strip", &strip));
                         }
                         if let Some(t) = &self.strip_tex {
-                            let z = (self.zoom * 0.5).min(avail.x / strip.w as f32).max(0.25);
-                            let size = egui::vec2(strip.w as f32 * z, strip.h as f32 * z);
+                            // strip is always 1:1; zoom applies to the main preview only
+                            let size = egui::vec2(strip.w as f32, strip.h as f32);
                             paint_preview_bg(ui, size, self.proj.prefs.bkcolor);
                             ui.add(egui::Image::new(t).fit_to_exact_size(size));
                         }
