@@ -2,6 +2,7 @@
 //! Preview rendering runs on a background thread pool; the UI never blocks.
 
 use eframe::egui;
+use rayon::prelude::*;
 use knobman_core::params::{Kind, ParamDef, EFF_ANIM_TABLE, EFF_DEFS, EFF_GROUPS, PRIM_DEFS, PRIM_TYPES};
 use knobman_core::{profile, render, Bitmap, Col, Project};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -24,6 +25,23 @@ struct RenderRes {
     raw: Arc<Bitmap>,
     millis: f64,
     previews: Vec<(Arc<Bitmap>, Arc<Bitmap>)>,
+}
+
+/// Progress messages from a background export job.
+enum ExportMsg {
+    Progress(usize, usize),
+    Stage(String),
+    Done(Result<(), String>),
+}
+
+struct ExportJob {
+    rx: Receiver<ExportMsg>,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+    path: String,
+    mode: String,
+    done: usize,
+    total: usize,
+    stage: String,
 }
 
 fn spawn_worker() -> (Sender<RenderReq>, Receiver<RenderRes>) {
@@ -97,6 +115,8 @@ struct App {
     show_strip: bool,
     os_view: bool,
     raw_strip: Option<Arc<Bitmap>>,
+    export_job: Option<ExportJob>,
+    exit_after_export: bool,
     shot: Option<String>,
     shot_pending: bool,
     last_frame: i32,
@@ -156,6 +176,8 @@ impl App {
             show_strip,
             os_view: false,
             raw_strip: None,
+            export_job: None,
+            exit_after_export: false,
             shot: std::env::args().position(|a| a == "--shot").and_then(|i| std::env::args().nth(i + 1)),
             shot_pending: false,
             last_frame: 0,
@@ -194,6 +216,14 @@ impl App {
         }
         if std::env::args().any(|a| a == "--osview") {
             app.os_view = true;
+        }
+        if let Some(i) = std::env::args().position(|a| a == "--export") {
+            let mode = std::env::args().nth(i + 1).unwrap_or_else(|| "png".to_string());
+            if let Some(p) = std::env::args().nth(i + 2) {
+                app.start_export(&mode, p);
+                // headless self-test: quit once the job finishes
+                app.exit_after_export = !std::env::args().any(|a| a == "--shot");
+            }
         }
         if let Some(i) = std::env::args().position(|a| a == "--layer") {
             if let Some(n) = std::env::args().nth(i + 1).and_then(|s| s.parse::<usize>().ok()) {
@@ -283,6 +313,10 @@ impl App {
     }
 
     fn export(&mut self, mode: &str) {
+        if self.export_job.is_some() {
+            self.status = "Export already running".to_string();
+            return;
+        }
         let (filter, ext): (&[&str], &str) = match mode {
             "apng" => (&["png", "apng"], "png"),
             "gif" => (&["gif"], "gif"),
@@ -298,27 +332,98 @@ impl App {
         if !path.ends_with(&format!(".{ext}")) && mode != "frames" {
             path = format!("{path}.{ext}");
         }
+        self.start_export(mode, path);
+    }
+
+    /// Spawn the background export job (also used by the --export self-test).
+    fn start_export(&mut self, mode: &str, path: String) {
+        if self.export_job.is_some() {
+            self.status = "Export already running".to_string();
+            return;
+        }
+        // background job with per-frame progress, like the original's
+        // progress dialog; the UI thread never blocks on rendering/encoding
         let proj = self.proj.clone();
         let frames = proj.prefs.render_frames.max(1) as usize;
-        let w = proj.prefs.width();
-        let h = proj.prefs.height();
-        let horz = proj.prefs.alignhorz != 0;
-        let strip = render::render_strip(&proj, frames as i32, w, h, horz);
-        let mut strip = render::decimate_strip(&strip, proj.prefs.oversampling);
-        let p = &proj.prefs;
-        let res = match mode {
-            "apng" => knobman_core::anim::write_apng(&path, &strip, frames, horz, p.loop_, p.duration, p.bidir != 0),
-            "gif" => knobman_core::anim::write_gif(&path, &strip, frames, horz, p.loop_, p.duration, p.bidir != 0),
-            "frames" => knobman_core::anim::write_frames(&path, &strip, frames, horz, "png"),
-            "tga" => knobman_core::export::write_tga(&strip, &path, 0, 0, strip.w, strip.h),
-            // exports keep alpha: BkColor is a preview-only backdrop,
-            // matching the original (background fill only for non-alpha formats)
-            _ => strip.write_png(&path),
-        };
-        self.status = match res {
-            Ok(()) => format!("Exported {path} ({frames} frames, {mode})"),
-            Err(e) => format!("Export failed: {e}"),
-        };
+        let mode = mode.to_string();
+        let (tx, rx) = channel::<ExportMsg>();
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let cancel2 = cancel.clone();
+        let path2 = path.clone();
+        let mode2 = mode.clone();
+        std::thread::spawn(move || {
+            use std::sync::atomic::Ordering::Relaxed;
+            let w = proj.prefs.width();
+            let h = proj.prefs.height();
+            let horz = proj.prefs.alignhorz != 0;
+            // chunked parallel rendering (rayon) with per-frame progress,
+            // so exports stay as fast as the preview worker
+            let tx = Arc::new(std::sync::Mutex::new(tx));
+            let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let chunk = 8usize;
+            let nchunks = (frames + chunk - 1) / chunk;
+            let cells: Vec<(usize, Bitmap)> = (0..nchunks)
+                .into_par_iter()
+                .map(|c| {
+                    let lo = c * chunk;
+                    let hi = ((c + 1) * chunk).min(frames);
+                    let (cw, ch) = if horz { (w * (hi - lo), h) } else { (w, h * (hi - lo)) };
+                    let mut part = Bitmap::new(cw, ch);
+                    for f in lo..hi {
+                        if cancel2.load(Relaxed) {
+                            break;
+                        }
+                        let bmp = render::render_frame(&proj, f as i32, frames as i32 - 1, w, h);
+                        let (dx, dy) = if horz { (w * (f - lo), 0) } else { (0, h * (f - lo)) };
+                        for y in 0..h {
+                            for x in 0..w {
+                                part.set_pix(dx + x, dy + y, bmp.get_pix(x, y));
+                            }
+                        }
+                        let n = done.fetch_add(1, Relaxed) + 1;
+                        let _ = tx.lock().unwrap().send(ExportMsg::Progress(n, frames));
+                    }
+                    (lo, part)
+                })
+                .collect();
+            if cancel2.load(Relaxed) {
+                let _ = tx.lock().unwrap().send(ExportMsg::Done(Err("Export cancelled".to_string())));
+                return;
+            }
+            let (sw, sh) = if horz { (w * frames, h) } else { (w, h * frames) };
+            let mut raw = Bitmap::new(sw, sh);
+            for (lo, part) in cells {
+                let (dx, dy) = if horz { (w * lo, 0) } else { (0, h * lo) };
+                for y in 0..part.h {
+                    for x in 0..part.w {
+                        raw.set_pix(dx + x, dy + y, part.get_pix(x, y));
+                    }
+                }
+            }
+            let _ = tx.lock().unwrap().send(ExportMsg::Stage("downscaling".to_string()));
+            let strip = render::decimate_strip(&raw, proj.prefs.oversampling);
+            let _ = tx.lock().unwrap().send(ExportMsg::Stage(format!("writing {mode}")));
+            let p = &proj.prefs;
+            let res = match mode.as_str() {
+                "apng" => knobman_core::anim::write_apng(&path2, &strip, frames, horz, p.loop_, p.duration, p.bidir != 0),
+                "gif" => knobman_core::anim::write_gif(&path2, &strip, frames, horz, p.loop_, p.duration, p.bidir != 0),
+                "frames" => knobman_core::anim::write_frames(&path2, &strip, frames, horz, "png"),
+                "tga" => knobman_core::export::write_tga(&strip, &path2, 0, 0, strip.w, strip.h),
+                // exports keep alpha: BkColor is a preview-only backdrop,
+                // matching the original (background fill only for non-alpha formats)
+                _ => strip.write_png(&path2),
+            };
+            let _ = tx.lock().unwrap().send(ExportMsg::Done(res.map_err(|e| e.to_string())));
+        });
+        self.export_job = Some(ExportJob {
+            rx,
+            cancel,
+            path,
+            mode: mode2,
+            done: 0,
+            total: frames,
+            stage: "rendering".to_string(),
+        });
     }
 
     fn request_render(&mut self) {
@@ -939,6 +1044,37 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frame_count += 1;
         self.poll_render(ctx);
+        // export job progress
+        let mut export_done = None;
+        if let Some(job) = &mut self.export_job {
+            while let Ok(msg) = job.rx.try_recv() {
+                match msg {
+                    ExportMsg::Progress(d, t) => {
+                        job.done = d;
+                        job.total = t;
+                    }
+                    ExportMsg::Stage(s) => job.stage = s,
+                    ExportMsg::Done(r) => {
+                        export_done = Some((r, job.path.clone(), job.total, job.mode.clone()));
+                        break;
+                    }
+                }
+            }
+            if export_done.is_none() {
+                ctx.request_repaint_after(Duration::from_millis(30));
+            }
+        }
+        if let Some((r, path, total, mode)) = export_done {
+            self.status = match r {
+                Ok(()) => format!("Exported {path} ({total} frames, {mode})"),
+                Err(e) => format!("Export failed: {e}"),
+            };
+            self.export_job = None;
+            if self.exit_after_export {
+                eprintln!("{}", self.status);
+                std::process::exit(0);
+            }
+        }
         if self.dirty {
             self.request_render();
         }
@@ -1711,6 +1847,31 @@ impl eframe::App for App {
             if close {
                 self.test_icon = false;
             }
+        }
+
+        // export progress dialog (original shows a progress bar while rendering)
+        if let Some(job) = &mut self.export_job {
+            let cancel = job.cancel.clone();
+            egui::Window::new("Exporting…")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+                .show(ctx, |ui| {
+                    ui.set_min_width(280.0);
+                    ui.label(format!("{} → {}", job.mode, job.path));
+                    let frac = if job.total > 0 {
+                        job.done as f32 / job.total as f32
+                    } else {
+                        0.0
+                    };
+                    ui.add(egui::ProgressBar::new(frac).show_percentage());
+                    ui.horizontal(|ui| {
+                        ui.label(&job.stage);
+                        if ui.button("Cancel").clicked() {
+                            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    });
+                });
         }
     }
 

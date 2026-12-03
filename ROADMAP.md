@@ -87,6 +87,11 @@ plain/UTF-16 INI all load. Save writes 1.3.x-compatible PNG+INI.
   deadlock where slower renders never appeared).
 - `--shot out.png` CLI flag on the GUI captures a screenshot once the first
   strip is displayed and exits — used for automated visual checks.
+- Exports run as a background job (chunked rayon rendering with per-frame
+  progress messages) behind a centered "Exporting…" progress window with
+  percentage, stage label and Cancel — the UI never freezes, like the
+  original's progress dialog. `--export MODE PATH` headless self-test quits
+  when the job finishes.
 - Background color (BkColor) is a **preview-only backdrop** (center frame +
   strip), like the original `PreviewPanel.SetBg`; the picker sits in the
   preview toolbar next to the pipette icon button. All exports (PNG strip,
