@@ -300,10 +300,9 @@ impl App {
             "gif" => knobman_core::anim::write_gif(&path, &strip, frames, horz, p.loop_, p.duration, p.bidir != 0),
             "frames" => knobman_core::anim::write_frames(&path, &strip, frames, horz, "png"),
             "tga" => knobman_core::export::write_tga(&strip, &path, 0, 0, strip.w, strip.h),
-            _ => {
-                knobman_core::export::apply_background(&mut strip, p.bkcolor);
-                strip.write_png(&path)
-            }
+            // exports keep alpha: BkColor is a preview-only backdrop,
+            // matching the original (background fill only for non-alpha formats)
+            _ => strip.write_png(&path),
         };
         self.status = match res {
             Ok(()) => format!("Exported {path} ({frames} frames, {mode})"),
@@ -372,6 +371,33 @@ impl App {
         let img = egui::ColorImage::from_rgba_unmultiplied([bmp.w, bmp.h], &bmp.to_rgba8());
         ctx.load_texture(name, img, egui::TextureOptions::NEAREST)
     }
+}
+
+/// Preview backdrop: BkColor shows through transparent pixels (display only,
+/// like the original PreviewPanel.SetBg; exports keep alpha).
+fn paint_preview_bg(ui: &egui::Ui, size: egui::Vec2, bk: Col) {
+    ui.painter().rect_filled(
+        egui::Rect::from_min_size(ui.cursor().min, size),
+        0.0,
+        egui::Color32::from_rgb(bk.r as u8, bk.g as u8, bk.b as u8),
+    );
+}
+
+/// Eyedropper toggle button with a drawn pipette icon.
+fn pipette_button(ui: &mut egui::Ui, active: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(24.0, 20.0), egui::Sense::click());
+    let style = ui.style();
+    let visuals = style.interact(&resp);
+    if active || resp.hovered() {
+        ui.painter().rect_filled(rect, 4.0, visuals.bg_fill);
+    }
+    let fg = if active { visuals.fg_stroke.color } else { ui.visuals().text_color() };
+    let p = |fx: f32, fy: f32| rect.min + egui::vec2(fx * rect.width(), fy * rect.height());
+    let painter = ui.painter();
+    painter.circle_filled(p(0.76, 0.24), rect.height() * 0.14, fg); // bulb
+    painter.line_segment([p(0.66, 0.34), p(0.36, 0.64)], egui::Stroke::new(2.6, fg)); // tube
+    painter.line_segment([p(0.36, 0.64), p(0.22, 0.78)], egui::Stroke::new(1.4, fg)); // tip
+    resp.on_hover_text("Pipette: click the preview to pick a color into the current layer")
 }
 
 /// Render a list of effect defs (triplets as single rows, others normally).
@@ -1113,12 +1139,6 @@ impl eframe::App for App {
                 let mut horz = p.alignhorz != 0;
                 changed |= ui.checkbox(&mut horz, "Horizontal strip").changed();
                 p.alignhorz = horz as i32;
-                ui.horizontal(|ui| {
-                    ui.label("Background");
-                    let mut rgb = [p.bkcolor.r as u8, p.bkcolor.g as u8, p.bkcolor.b as u8];
-                    changed |= ui.color_edit_button_srgb(&mut rgb).changed();
-                    p.bkcolor = Col::rgb(rgb[0] as i32, rgb[1] as i32, rgb[2] as i32);
-                });
                 if changed {
                     self.touch();
                 }
@@ -1461,7 +1481,23 @@ impl eframe::App for App {
                 }
                 ui.add(egui::Slider::new(&mut self.frame, 0..=n - 1).text("frame"));
                 ui.label(format!("{}/{}", self.frame + 1, n));
-                ui.toggle_value(&mut self.pipette, "pipette");
+                let mut rgb = [
+                    self.proj.prefs.bkcolor.r as u8,
+                    self.proj.prefs.bkcolor.g as u8,
+                    self.proj.prefs.bkcolor.b as u8,
+                ];
+                if ui
+                    .color_edit_button_srgb(&mut rgb)
+                    .on_hover_text("Preview background (display only — exports stay transparent)")
+                    .changed()
+                {
+                    self.push_undo();
+                    self.proj.prefs.bkcolor = Col::rgb(rgb[0] as i32, rgb[1] as i32, rgb[2] as i32);
+                    self.touch();
+                }
+                if pipette_button(ui, self.pipette).clicked() {
+                    self.pipette = !self.pipette;
+                }
             });
             ui.separator();
             let avail = ui.available_size();
@@ -1472,6 +1508,7 @@ impl eframe::App for App {
                     }
                     if let Some(t) = &self.frame_tex {
                         let size = egui::vec2(fb.w as f32 * self.zoom, fb.h as f32 * self.zoom);
+                        paint_preview_bg(ui, size, self.proj.prefs.bkcolor);
                         let r = ui.add(egui::Image::new(t).fit_to_exact_size(size).sense(egui::Sense::click()));
                         if self.pipette && r.clicked() {
                             if let Some(p) = r.interact_pointer_pos() {
@@ -1542,6 +1579,7 @@ impl eframe::App for App {
                         if let Some(t) = &self.strip_tex {
                             let z = (self.zoom * 0.5).min(avail.x / strip.w as f32).max(0.25);
                             let size = egui::vec2(strip.w as f32 * z, strip.h as f32 * z);
+                            paint_preview_bg(ui, size, self.proj.prefs.bkcolor);
                             ui.add(egui::Image::new(t).fit_to_exact_size(size));
                         }
                     }

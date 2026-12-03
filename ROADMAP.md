@@ -87,6 +87,12 @@ plain/UTF-16 INI all load. Save writes 1.3.x-compatible PNG+INI.
   deadlock where slower renders never appeared).
 - `--shot out.png` CLI flag on the GUI captures a screenshot once the first
   strip is displayed and exits — used for automated visual checks.
+- Background color (BkColor) is a **preview-only backdrop** (center frame +
+  strip), like the original `PreviewPanel.SetBg`; the picker sits in the
+  preview toolbar next to the pipette icon button. All exports (PNG strip,
+  per-frame, APNG, GIF, TGA) keep alpha — the original only fills background
+  for non-alpha formats, which we don't export. Pipette/magnifier sample the
+  raw render, not the backdrop.
 
 ## Deviations from JKnobMan (intentional)
 
