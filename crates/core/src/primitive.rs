@@ -956,6 +956,10 @@ impl<'a> PrimCtx<'a> {
         if fill {
             let dw = (w.min(h) as f64 * self.f("PrimDiffuse") * 0.005).floor() as i32;
             if dw != 0 {
+                // Java RenderShape sets g2.setClip(path): the diffuse strokes
+                // fade the edge from inside only, never leak outside the path.
+                let mut clip = tiny_skia::Mask::new(w as u32, h as u32).unwrap();
+                clip.fill_path(&path, tiny_skia::FillRule::Winding, true, Default::default());
                 pixmap.fill_path(&path, &paint(0, 0, 255), tiny_skia::FillRule::Winding, Default::default(), None);
                 let mut icolold = -1;
                 for i in (1..=dw).rev() {
@@ -964,7 +968,7 @@ impl<'a> PrimCtx<'a> {
                         continue;
                     }
                     let stroke = tiny_skia::Stroke { width: i as f32, ..Default::default() };
-                    pixmap.stroke_path(&path, &paint(0, 0, icol as u8), &stroke, Default::default(), None);
+                    pixmap.stroke_path(&path, &paint(0, 0, icol as u8), &stroke, Default::default(), Some(&clip));
                     icolold = icol;
                 }
             } else {

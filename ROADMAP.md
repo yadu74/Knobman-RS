@@ -68,7 +68,7 @@ plain/UTF-16 INI all load. Save writes 1.3.x-compatible PNG+INI.
 - [x] M1: core engine port + CLI + parity harness
 - [x] M2: GUI shell — layers, prefs, primitive/effect parameter panels,
       animated preview + strip view, undo/redo, open/save/export PNG/TGA
-- [x] M3: jar-oracle parity (30 exact / 8 near / 0 diff), APNG + animated GIF
+- [x] M3: jar-oracle parity (31 exact / 7 near / 0 diff), APNG + animated GIF
       export, per-frame file export (TextCounter numbering)
 - [x] M4: curve editor (drag/add/remove points, step reso), shape editor
       (bezier points + handles, SVG import/export), color pipette on preview,
