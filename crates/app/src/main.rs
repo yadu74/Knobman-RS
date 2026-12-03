@@ -530,25 +530,49 @@ fn shape_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
             changed = true;
         }
     });
-    let size = egui::vec2(ui.available_width().min(280.0), 220.0);
+    // Square editing zone scaling with the panel width. Shape space is
+    // 0..512 with (256,256) at the center, like the original 512x512 Graph.
+    let side = ui.available_width();
+    let size = egui::vec2(side, side);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
     let painter = ui.painter().clone();
     painter.rect_filled(rect, 2.0, egui::Color32::from_gray(24));
     painter.rect_stroke(rect, 2.0, egui::Stroke::new(1.0, egui::Color32::from_gray(60)), egui::StrokeKind::Inside);
     let to_screen = |x: f64, y: f64| -> egui::Pos2 {
-        egui::pos2(rect.left() + (x / 256.0) as f32 * rect.width(), rect.top() + (y / 256.0) as f32 * rect.height())
+        egui::pos2(rect.left() + (x / 512.0) as f32 * rect.width(), rect.top() + (y / 512.0) as f32 * rect.height())
     };
     let from_screen = |p: egui::Pos2| -> (f64, f64) {
         (
-            ((p.x - rect.left()) / rect.width() * 256.0).clamp(0.0, 256.0) as f64,
-            ((p.y - rect.top()) / rect.height() * 256.0).clamp(0.0, 256.0) as f64,
+            ((p.x - rect.left()) / rect.width() * 512.0).clamp(0.0, 512.0) as f64,
+            ((p.y - rect.top()) / rect.height() * 512.0).clamp(0.0, 512.0) as f64,
         )
     };
+    // guides like the original Graph: output square, inscribed circle,
+    // and a center cross (one vertical + one horizontal line)
+    let guide = egui::Stroke::new(1.0, egui::Color32::from_gray(55));
+    painter.rect_stroke(
+        egui::Rect::from_min_max(to_screen(128.0, 128.0), to_screen(384.0, 384.0)),
+        0.0,
+        guide,
+        egui::StrokeKind::Inside,
+    );
+    painter.circle_stroke(to_screen(256.0, 256.0), rect.width() * 0.25, guide);
+    let cross = egui::Stroke::new(1.0, egui::Color32::from_gray(85));
+    painter.line(vec![to_screen(256.0, 0.0), to_screen(256.0, 512.0)], cross);
+    painter.line(vec![to_screen(0.0, 256.0), to_screen(512.0, 256.0)], cross);
     for part in &parts {
         let poly: Vec<egui::Pos2> = knobman_core::shape::outline(part, fill, 12)
             .iter()
             .map(|&(x, y)| to_screen(x, y))
             .collect();
+        if fill && poly.len() >= 3 {
+            painter.add(egui::Shape::Path(egui::epaint::PathShape {
+                points: poly.clone(),
+                closed: true,
+                fill: egui::Color32::from_rgba_unmultiplied(255, 192, 192, 70),
+                stroke: egui::epaint::PathStroke::NONE,
+            }));
+        }
         if poly.len() >= 2 {
             painter.add(egui::Shape::line(poly, egui::Stroke::new(1.5, egui::Color32::from_rgb(90, 160, 255))));
         }
@@ -600,10 +624,10 @@ fn shape_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
             if let Some(v) = parts.get_mut(pi).and_then(|part| part.get_mut(vi)) {
                 if kind == 1 {
                     let d = resp.drag_delta();
-                    let dx = (d.x / rect.width() * 256.0) as f64;
-                    let dy = (d.y / rect.height() * 256.0) as f64;
+                    let dx = (d.x / rect.width() * 512.0) as f64;
+                    let dy = (d.y / rect.height() * 512.0) as f64;
                     for k in 0..6 {
-                        v[k] = (v[k] + if k % 2 == 0 { dx } else { dy }).clamp(0.0, 256.0);
+                        v[k] = (v[k] + if k % 2 == 0 { dx } else { dy }).clamp(0.0, 512.0);
                     }
                 } else {
                     let (a, b) = if kind == 0 { (0, 1) } else { (4, 5) };
@@ -1366,6 +1390,7 @@ impl eframe::App for App {
                 if ptype == 15 {
                     egui::CollapsingHeader::new("Shape editor")
                         .id_salt("prim-shape-editor")
+                        .default_open(self.open_groups.contains("Shape editor"))
                         .show(ui, |ui| {
                         if shape_ui(ui, self) {
                             self.touch();
