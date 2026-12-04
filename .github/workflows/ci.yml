@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: CLI smoke (render + export)
+        shell: bash
+        run: |
+          printf '[Prefs]\nVersion=1490\nLayers=1\nOutputSizeX=32\nOutputSizeY=32\nRenderFrames=4\nPreviewFrames=4\n[Layer1]\nPrimitive=CircleFill\nPrimSize=80.0\nColR=200\nColG=60\nColB=60\n' > smoke.knob
+          ./target/release/knobman smoke.knob smoke.png --frames 4
+          test -s smoke.png
+      - name: GUI screenshot smoke (Linux, virtual display)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgtk-3-0 >/dev/null
+          xvfb-run -a ./target/release/knobman-gui smoke.knob --shot shot.png
+          test -s shot.png
+      - name: Upload Windows binaries
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: knobman-rs-windows
+          path: |
+            target/release/knobman-gui.exe
+            target/release/knobman.exe
+            resources/
