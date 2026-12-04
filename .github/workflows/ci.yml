@@ -41,3 +41,12 @@ jobs:
             target/release/knobman-gui.exe
             target/release/knobman.exe
             resources/
+      - name: Upload Linux binaries
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: knobman-rs-linux
+          path: |
+            target/release/knobman-gui
+            target/release/knobman
+            resources/
