@@ -5,8 +5,18 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub fn config_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join(".config").join("knobman-rs.ini")
+    #[cfg(windows)]
+    {
+        let base = std::env::var("APPDATA")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_else(|_| ".".into());
+        PathBuf::from(base).join("knobman-rs").join("knobman-rs.ini")
+    }
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        PathBuf::from(home).join(".config").join("knobman-rs.ini")
+    }
 }
 
 pub fn resource_dir() -> PathBuf {

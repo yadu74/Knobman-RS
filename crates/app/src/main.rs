@@ -1,6 +1,9 @@
 //! KnobMan-RS GUI — native Rust replacement for JKnobMan.
 //! Preview rendering runs on a background thread pool; the UI never blocks.
 
+// no console window behind the GUI on Windows
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use eframe::egui;
 use rayon::prelude::*;
 use knobman_core::params::{Kind, ParamDef, EFF_ANIM_TABLE, EFF_DEFS, EFF_GROUPS, PRIM_DEFS, PRIM_TYPES};
@@ -1892,26 +1895,54 @@ fn main() -> eframe::Result<()> {
 
 /// Add a system CJK font as fallback so ja/zh language files render.
 fn install_cjk(ctx: &egui::Context) {
-    let Ok(o) = std::process::Command::new("fc-match")
+    let Some(bytes) = cjk_font_bytes() else { return };
+    let mut fonts = egui::FontDefinitions::default();
+    fonts
+        .font_data
+        .insert("cjk".to_owned(), egui::FontData::from_owned(bytes).into());
+    for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        fonts.families.entry(fam).or_default().push("cjk".to_owned());
+    }
+    ctx.set_fonts(fonts);
+}
+
+#[cfg(unix)]
+fn cjk_font_bytes() -> Option<Vec<u8>> {
+    let o = std::process::Command::new("fc-match")
         .arg("-f")
         .arg("%{file}")
         .arg(":lang=ja")
         .output()
-    else {
-        return;
-    };
+        .ok()?;
     let path = String::from_utf8_lossy(&o.stdout).trim().to_string();
     if path.is_empty() {
-        return;
+        return None;
     }
-    if let Ok(bytes) = std::fs::read(&path) {
-        let mut fonts = egui::FontDefinitions::default();
-        fonts
-            .font_data
-            .insert("cjk".to_owned(), egui::FontData::from_owned(bytes).into());
-        for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-            fonts.families.entry(fam).or_default().push("cjk".to_owned());
+    std::fs::read(&path).ok()
+}
+
+#[cfg(windows)]
+fn cjk_font_bytes() -> Option<Vec<u8>> {
+    // first face of each collection is a CJK face (YaHei / Yu Gothic / Malgun)
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    for f in [
+        "msyh.ttc",
+        "msyh.ttf",
+        "YuGothic.ttc",
+        "yugothm.ttc",
+        "meiryo.ttc",
+        "malgun.ttf",
+        "simsun.ttc",
+    ] {
+        let p = std::path::Path::new(&windir).join("Fonts").join(f);
+        if let Ok(b) = std::fs::read(&p) {
+            return Some(b);
         }
-        ctx.set_fonts(fonts);
     }
+    None
+}
+
+#[cfg(not(any(unix, windows)))]
+fn cjk_font_bytes() -> Option<Vec<u8>> {
+    None
 }

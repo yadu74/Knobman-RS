@@ -79,6 +79,11 @@ plain/UTF-16 INI all load. Save writes 1.3.x-compatible PNG+INI.
       shortcut config via Resource/Shortcuts files, recent files + persistent
       config (~/.config/knobman-rs.ini)
 - [ ] Optional: KnobBrowser shell thumbnails (external integration, skipped)
+- [x] Windows prep (Linux side): cfg-gated font/CJK/config paths, GUI
+      subsystem flag, winres icon embed (native builds), CI matrix,
+      `scripts/cross-windows.sh` user-space mingw cross-build — verified:
+      `cargo check --target x86_64-pc-windows-gnu` clean and full cross-build
+      produces PE32+ GUI exes. Runtime test pending a Windows machine.
 
 ## GUI notes
 

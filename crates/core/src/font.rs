@@ -37,16 +37,20 @@ fn resolve_family(name: &str) -> String {
         if db().faces().any(|f| f.families.iter().any(|(n, _)| n.eq_ignore_ascii_case(name))) {
             name.to_string()
         } else {
-            fc_match("sans-serif")
+            generic_family("sans-serif")
         }
     } else {
-        fc_match(&key)
+        generic_family(&key)
     };
     cache.lock().unwrap().insert(key, resolved.clone());
     resolved
 }
 
-fn fc_match(key: &str) -> String {
+/// Resolve a generic family to a physical one the way the platform's Java
+/// does: fontconfig on Linux, the standard Windows families on Windows
+/// (OpenJDK maps SansSerif->Arial, Serif->Times New Roman, Monospaced->Courier New).
+#[cfg(unix)]
+fn generic_family(key: &str) -> String {
     std::process::Command::new("fc-match")
         .arg("-f")
         .arg("%{family}")
@@ -57,6 +61,25 @@ fn fc_match(key: &str) -> String {
         .map(|s| s.split(',').next().unwrap_or("").trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "sans-serif".to_string())
+}
+
+#[cfg(windows)]
+fn generic_family(key: &str) -> String {
+    let name = match key {
+        "serif" => "Times New Roman",
+        "monospace" => "Courier New",
+        _ => "Arial",
+    };
+    if db().faces().any(|f| f.families.iter().any(|(n, _)| n.eq_ignore_ascii_case(name))) {
+        name.to_string()
+    } else {
+        "sans-serif".to_string()
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn generic_family(_key: &str) -> String {
+    "sans-serif".to_string()
 }
 
 pub struct Font {

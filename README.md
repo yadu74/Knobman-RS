@@ -16,7 +16,7 @@ VST/plugin GUIs), focused on interactive preview speed and batch throughput.
 
 Rendering is a faithful port of the MIT-licensed recovered JKnobMan source
 (<https://github.com/g200kg/KnobMan>): verified pixel-exact against the original
-jar on 30/38 reference samples, near-exact (≤5/255, sub-pixel AA) on the rest.
+jar on 31/38 reference samples, near-exact (≤5/255, sub-pixel AA) on the rest.
 See `ROADMAP.md` and `tests/parity_jar.py`.
 
 ## Build
@@ -27,6 +27,33 @@ cargo build --release
 
 Requires a Rust toolchain (stable). Linux: `fontconfig` (`fc-match`) is used for
 font resolution; system fonts are rasterized with fontdue.
+
+### Windows
+
+The codebase is cross-platform; Windows-specific paths are cfg-gated:
+
+- fonts: logical families resolve like OpenJDK-on-Windows (SansSerif→Arial,
+  Serif→Times New Roman, Monospaced→Courier New) via fontdb; CJK UI fallback
+  loads from `%WINDIR%\Fonts` (YaHei / Yu Gothic / Meiryo / Malgun)
+- config: `%APPDATA%\knobman-rs\knobman-rs.ini`
+- GUI builds with `windows_subsystem = "windows"` (no console window);
+  native Windows builds embed `crates/app/icon.ico` via winres
+
+Native build (recommended): install Rust (MSVC toolchain) + Visual Studio
+Build Tools (C++ workload), then `cargo build --release`. Ship
+`knobman-gui.exe` + `knobman.exe` together with the `resources/` folder
+(language & shortcut files are looked up next to the exe).
+
+Cross-build from Linux (no icon embed):
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+# mingw-w64 gcc needed as linker (Fedora: mingw64-gcc, Debian: gcc-mingw-w64-x86-64)
+cargo build --release --target x86_64-pc-windows-gnu
+```
+
+CI (`.github/workflows/ci.yml`) builds both OSes and uploads the Windows
+binaries + resources as an artifact.
 
 ## Run
 
@@ -43,7 +70,8 @@ font resolution; system fonts are rasterized with fontdue.
 
 GUI shortcuts follow `resources/Shortcuts/default.ini` (JKnobMan format);
 language follows `resources/Lang/*.ini`. User config (recent files, language,
-zoom) lives in `~/.config/knobman-rs.ini`.
+zoom) lives in `~/.config/knobman-rs.ini` (Linux) or
+`%APPDATA%\knobman-rs\knobman-rs.ini` (Windows).
 
 ## Layout
 
